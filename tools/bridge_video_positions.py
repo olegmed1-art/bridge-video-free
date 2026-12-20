@@ -574,7 +574,16 @@ def main() -> None:
     parser.add_argument("--lesson-continuation", type=Path, metavar="JOB_JSON",
                         help="Offline hypothetical play, independent of results")
     parser.add_argument("--dds-library", type=Path, help="Optional pinned local solver")
+    parser.add_argument("--voice-audit", type=Path, metavar="JOB_JSON",
+                        help="Local two-voice candidates, never authorship")
     args = parser.parse_args()
+    if args.voice_audit:
+        if any((args.sequence_audit, args.lesson_review, args.panel_audit, args.video_title,
+                args.allow_legacy_old_bbo, args.lesson_continuation, args.dds_library)):
+            parser.error("Use voice audit separately")
+        from tools.lesson_voice_audit import run
+        print(json.dumps(run(args.voice_audit, args.job_dir)))
+        return
     if args.lesson_continuation:
         if args.sequence_audit or args.lesson_review or args.panel_audit or args.video_title or args.allow_legacy_old_bbo:
             parser.error("Use continuation separately")
