@@ -74,6 +74,13 @@ def run(job, out):
     source = config["source_sha256"]
     if not re.fullmatch("[0-9a-f]{64}", source) or not config["clips"]:
         raise ValueError("missing source or clips")
+    segments = config.get("segments", [])
+    if len(segments) > 20000 or any(type(s.get("index")) is not int or
+                                    type(s.get("start")) is not int or type(s.get("end")) is not int or
+                                    not 0 <= s["start"] < s["end"] for s in segments):
+        raise ValueError("invalid segment bounds")
+    if len({s["index"] for s in segments}) != len(segments):
+        raise ValueError("duplicate segment")
     clips = {}
     prev = -1
     for row in config["clips"]:
@@ -92,6 +99,11 @@ def run(job, out):
         prev = rows[-1]["end_ms"]
         if prev != row["end_ms"]:
             raise ValueError("duration mismatch")
+        if segments:
+            local = [s for s in segments if s["start"] < prev and s["end"] > start]
+            for turn in rows:
+                turn["temporal_candidates"] = [s["index"] for s in local
+                                               if s["start"] < turn["end_ms"] and s["end"] > turn["start_ms"]]
         clips[key] = dict(sha256=row["sha256"], windows=rows)
     result = dict(version="0.4.5", source_sha256=source, clips=clips,
                   mode="candidate_only", input_sha256=hashlib.sha256(data).hexdigest())

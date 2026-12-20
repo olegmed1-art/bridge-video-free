@@ -29,7 +29,7 @@ class TestVoices(unittest.TestCase):
             row = dict(id="a", start_ms=3510, end_ms=6510,
                        sha256=hashlib.sha256(clip.read_bytes()).hexdigest())
             row.update(bad or {})
-            job.write_text(json.dumps(dict(source_sha256="2"*64, clips=[row])))
+            job.write_text(json.dumps(dict(source_sha256="2"*64, clips=[row], segments=[dict(index=4,start=3510,end=6510),dict(index=5,start=6510,end=8000)])))
             with patch.object(sys, "argv", ["bridge_video_positions",str(d),"--voice-audit",str(job)]), redirect_stdout(io.StringIO()):
                 main()
             return json.loads((d/"voice-candidates.json").read_text())["clips"]["a"]["windows"]
@@ -38,6 +38,7 @@ class TestVoices(unittest.TestCase):
         rows = self.cli()
         self.assertEqual([r["candidate"] for r in rows], ["voice_1","unknown","voice_2"])
         self.assertEqual((rows[0]["start_ms"], rows[-1]["end_ms"]), (3510,6510))
+        self.assertTrue(all(r["temporal_candidates"] == [4] for r in rows))
         self.assertTrue(all(a["end_ms"] == b["start_ms"] for a,b in zip(rows,rows[1:])))
 
     def test_mixed_not_proof_of_overlap(self):

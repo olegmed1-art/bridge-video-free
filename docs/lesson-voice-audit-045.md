@@ -24,3 +24,7 @@ selected windows, not end-to-end diarization accuracy or a test of identity.
 A role requires conversational evidence and review. Never turn the complement
 of one known speaker into another person or assign a click from the audio.
 Only carry reviewed quotes into lesson notes. Keep candidate data separate.
+
+Optional segments array contains index, start and end (integer milliseconds).
+Each time window links all intersecting segment IDs, including a shared
+segment across multiple turns. This establishes timing only. No text is copied.
