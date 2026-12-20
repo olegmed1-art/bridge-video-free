@@ -567,10 +567,18 @@ def main() -> None:
     )
     parser.add_argument("--lesson-review", type=Path, metavar="JOB_JSON",
                         help="Offline linked review only. job_dir is the private output directory.")
+    parser.add_argument("--panel-audit", action="store_true",
+                        help="Frame-only diagnostic; requires --lesson-review and a calibrated layout")
     args = parser.parse_args()
+    if args.panel_audit and not args.lesson_review:
+        parser.error("--panel-audit requires --lesson-review")
     if args.lesson_review:
         if args.video_title or args.allow_legacy_old_bbo:
             parser.error("Do not mix lesson review with detector overrides")
+        if args.panel_audit:
+            from tools.lesson_panel_audit import save_audit
+            print(json.dumps(save_audit(args.lesson_review, args.job_dir), sort_keys=True))
+            return
         from tools.bridge_lesson_review import publish
         print(json.dumps(publish(args.lesson_review, args.job_dir), sort_keys=True))
         return
