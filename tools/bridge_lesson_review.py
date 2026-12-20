@@ -320,6 +320,9 @@ def assemble(job):
         result["issues"].append(dict(reason="speech_alignment_review"))
     if job.get("retry"):
         result["retry"]=retry_local(source,job["retry"],tasks)
+    if "decision_review" in job:
+        from bridge_contracts.lesson_decisions import build
+        result["decision_graph"] = build(result, job)
     return result,media
 
 def render(result):
@@ -392,6 +395,9 @@ def publish(job_path,root):
         *[Path(__file__).resolve().parents[1]/p for p in ("bridge_contracts/lesson_play.py",
           "dds_training/playline.py","bridge_contracts/video_auction.py","bridge_contracts/video_deal.py",
           "tools/bridge_video_positions.py")])]
+    if "decision_review" in job:
+        code.append(digest((Path(__file__).resolve().parents[1] /
+                            "bridge_contracts/lesson_decisions.py").read_bytes()))
     run=digest(encode([VERSION,code,job]))
     root.mkdir(mode=0o700,parents=True,exist_ok=True)
     out=root/(run+".zip")
@@ -416,8 +422,10 @@ def publish(job_path,root):
                     except FileExistsError:
                         check(staged.read_bytes()==cp.read_bytes(),"checkpoint_race")
             data={**media,**render(result)}
+            if "decision_graph" in result:
+                data["decision-graph.json"] = encode(result["decision_graph"])
             data["review-map.json"]=encode({k:v for k,v in job.items() if k in {
-                "version","source","attempts","layout","links","linked_sha256",
+                "version","source","attempts","layout","links","decision_review","linked_sha256",
                 "sequence_sha256","profile_sha256"}})
             data["code-fingerprints.json"]=encode(code)
             data["manifest.json"]=encode(dict(run=run,status=result["status"],
