@@ -565,7 +565,15 @@ def main() -> None:
         action="store_true",
         help="explicitly enable the old layout-specific BBO compatibility parser",
     )
+    parser.add_argument("--lesson-review", type=Path, metavar="JOB_JSON",
+                        help="Offline linked review only. job_dir is the private output directory.")
     args = parser.parse_args()
+    if args.lesson_review:
+        if args.video_title or args.allow_legacy_old_bbo:
+            parser.error("Do not mix lesson review with detector overrides")
+        from tools.bridge_lesson_review import publish
+        print(json.dumps(publish(args.lesson_review, args.job_dir), sort_keys=True))
+        return
     summary = process_job_frames(
         args.job_dir,
         allow_legacy_old_bbo=args.allow_legacy_old_bbo,
