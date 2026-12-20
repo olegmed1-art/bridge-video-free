@@ -96,43 +96,63 @@ def record_checkpoint(
             if len(rows) != 1:
                 raise RuntimeError("expected exactly one bridge school registry row")
             school_id = rows[0][0]
+            # Match the transaction lock used by migration 0046. Re-read
+            # after acquiring it, before the RPC updates the run projection.
+            cur.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s,0))",
+                        (f"{RUN_TYPE}:{run_id}",))
+            cur.execute(
+                """SELECT checkpoint FROM public.ingestion_run
+                     WHERE ingestion_run_id=%s AND school_id=%s""",
+                (run_id, school_id),
+            )
+            target = cur.fetchone()
+            if target is None:
+                raise RuntimeError("CHECKPOINT_TARGET_MISSING")
+            projected = target[0] or {}
+            if projected.get("job_id", job_id) != job_id:
+                raise RuntimeError("CHECKPOINT_JOB_MISMATCH")
+            if (projected.get("source_drive_id") and checkpoint["source_drive_id"]
+                    and projected["source_drive_id"] != checkpoint["source_drive_id"]):
+                raise RuntimeError("CHECKPOINT_SOURCE_MISMATCH")
+            checkpoint = {**projected, **{k: v for k, v in checkpoint.items() if v is not None}}
 
-            # Serialize sequence allocation for this run without adding schema or
-            # mutable coordinator state.  The two-key advisory lock is transaction scoped.
+            # Only an exact, still-current persistence receipt is reusable.
+            # Do not collapse progress, failures or a different revision.
+            event_id = None
+            if (stage_key == "database_persist" and checkpoint_state == "completed"
+                    and error_class is None and event_details.get("changeset_id")
+                    and event_details.get("source_identity_id")):
+                cur.execute(
+                    """SELECT run_checkpoint_event_id, stage_key, checkpoint_state,
+                              checkpoint, error_class, details
+                         FROM public.run_checkpoint_event
+                        WHERE run_type=%s AND run_id=%s AND school_id=%s
+                        ORDER BY sequence_no DESC LIMIT 1""",
+                    (RUN_TYPE, run_id, school_id),
+                )
+                last = cur.fetchone()
+                if (last and last[1:] == (stage_key, checkpoint_state, checkpoint,
+                                         error_class, event_details)
+                        and projected == checkpoint):
+                    event_id = last[0]
+            if event_id is None:
+                cur.execute(
+                    """SELECT public.record_run_checkpoint(
+                           %s, %s, %s, %s, %s, %s, %s)""",
+                    (RUN_TYPE, run_id, stage_key, checkpoint_state,
+                     Jsonb(checkpoint), error_class, Jsonb(event_details)),
+                )
+                event_id = cur.fetchone()[0]
             cur.execute(
-                "SELECT pg_advisory_xact_lock(hashtext(%s), hashtext(%s))",
-                (RUN_TYPE, str(run_id)),
+                """SELECT sequence_no, recorded_at FROM public.run_checkpoint_event
+                     WHERE run_checkpoint_event_id=%s AND school_id=%s
+                       AND run_type=%s AND run_id=%s""",
+                (event_id, school_id, RUN_TYPE, run_id),
             )
-            cur.execute(
-                """
-                SELECT COALESCE(MAX(sequence_no), 0) + 1
-                  FROM public.run_checkpoint_event
-                 WHERE run_type=%s AND run_id=%s
-                """,
-                (RUN_TYPE, run_id),
-            )
-            sequence_no = int(cur.fetchone()[0])
-            cur.execute(
-                """
-                INSERT INTO public.run_checkpoint_event
-                    (school_id, run_type, run_id, sequence_no, stage_key,
-                     checkpoint_state, checkpoint, error_class, details)
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
-                RETURNING run_checkpoint_event_id, recorded_at
-                """,
-                (
-                    school_id,
-                    RUN_TYPE,
-                    run_id,
-                    sequence_no,
-                    stage_key,
-                    checkpoint_state,
-                    Jsonb(checkpoint),
-                    error_class,
-                    Jsonb(event_details),
-                ),
-            )
-            event_id, recorded_at = cur.fetchone()
+            row = cur.fetchone()
+            if row is None:
+                raise RuntimeError("CHECKPOINT_READBACK_MISMATCH")
+            sequence_no, recorded_at = row
 
     return {
         "run_checkpoint_event_id": str(event_id),

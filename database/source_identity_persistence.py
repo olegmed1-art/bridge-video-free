@@ -87,6 +87,11 @@ def ensure_drive_source_identity_on_connection(conn, *, source_drive_id, display
                    SET display_name=COALESCE(EXCLUDED.display_name, public.source_identity.display_name),
                        attributes=public.source_identity.attributes || EXCLUDED.attributes,
                        last_seen_at=now()
+                 WHERE public.source_identity.display_name IS DISTINCT FROM
+                           COALESCE(EXCLUDED.display_name, public.source_identity.display_name)
+                    OR public.source_identity.attributes IS DISTINCT FROM
+                           (public.source_identity.attributes || EXCLUDED.attributes)
+                    OR EXCLUDED.attributes->>'job_id' IS NULL
                 RETURNING source_identity_id, first_seen_at, last_seen_at
                 """,
                 (
@@ -97,7 +102,19 @@ def ensure_drive_source_identity_on_connection(conn, *, source_drive_id, display
                     Jsonb(attributes),
                 ),
             )
-            stored_id, first_seen_at, last_seen_at = cur.fetchone()
+            stored = cur.fetchone()
+            if stored is None:
+                # An exact replay held the conflict lock without touching last_seen_at.
+                cur.execute(
+                    """SELECT source_identity_id, first_seen_at, last_seen_at
+                         FROM public.source_identity
+                        WHERE source_id=%s AND source_native_key=%s""",
+                    (source_id, native_key),
+                )
+                stored = cur.fetchone()
+                if stored is None:
+                    raise SourceRegistrationError("SOURCE_REGISTRATION_CONFLICT")
+            stored_id, first_seen_at, last_seen_at = stored
             check_source_registration(cur, school_id=source_row[0], source_id=source_id,
                                       locator=f"gdrive:file:{source_drive_id}")
 
