@@ -571,7 +571,18 @@ def main() -> None:
                         help="Frame-only diagnostic; requires --lesson-review and a calibrated layout")
     parser.add_argument("--sequence-audit", type=Path, metavar="JOB_JSON",
                         help="Offline table continuity and final trick checks")
+    parser.add_argument("--lesson-continuation", type=Path, metavar="JOB_JSON",
+                        help="Offline hypothetical play, independent of results")
+    parser.add_argument("--dds-library", type=Path, help="Optional pinned local solver")
     args = parser.parse_args()
+    if args.lesson_continuation:
+        if args.sequence_audit or args.lesson_review or args.panel_audit or args.video_title or args.allow_legacy_old_bbo:
+            parser.error("Use continuation separately")
+        from bridge_contracts.lesson_continuation import run
+        print(json.dumps(run(args.lesson_continuation, args.job_dir, args.dds_library)))
+        return
+    if args.dds_library:
+        parser.error("--dds-library requires --lesson-continuation")
     if args.sequence_audit:
         if args.lesson_review or args.panel_audit or args.video_title or args.allow_legacy_old_bbo:
             parser.error("Use sequence audit separately")
