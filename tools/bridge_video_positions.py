@@ -569,7 +569,15 @@ def main() -> None:
                         help="Offline linked review only. job_dir is the private output directory.")
     parser.add_argument("--panel-audit", action="store_true",
                         help="Frame-only diagnostic; requires --lesson-review and a calibrated layout")
+    parser.add_argument("--sequence-audit", type=Path, metavar="JOB_JSON",
+                        help="Offline table continuity and final trick checks")
     args = parser.parse_args()
+    if args.sequence_audit:
+        if args.lesson_review or args.panel_audit or args.video_title or args.allow_legacy_old_bbo:
+            parser.error("Use sequence audit separately")
+        from bridge_contracts.lesson_sequence import audit
+        print(json.dumps(audit(args.sequence_audit, args.job_dir), sort_keys=True))
+        return
     if args.panel_audit and not args.lesson_review:
         parser.error("--panel-audit requires --lesson-review")
     if args.lesson_review:
